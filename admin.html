@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LingQuest Admin Stats v12 Vercel-LiveStats</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f7f3ec;color:#17130f}
+    .wrap{max-width:1180px;margin:0 auto;padding:28px}
+    header{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:22px}
+    h1{margin:0;font-size:38px;letter-spacing:-1.4px}
+    p{color:#6f655b}
+    .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:20px 0}
+    .card{background:white;border:1px solid rgba(23,19,15,.1);border-radius:24px;padding:18px;box-shadow:0 16px 36px rgba(60,45,25,.08)}
+    .card strong{display:block;font-size:30px}
+    .actions{display:flex;gap:10px;flex-wrap:wrap}
+    button{border:0;border-radius:16px;background:#17130f;color:white;padding:12px 16px;font-weight:700;cursor:pointer}
+    button.secondary{background:white;color:#17130f;border:1px solid rgba(23,19,15,.12)}
+    table{width:100%;border-collapse:collapse;background:white;border-radius:24px;overflow:hidden;box-shadow:0 16px 36px rgba(60,45,25,.08)}
+    th,td{text-align:left;padding:13px 14px;border-bottom:1px solid rgba(23,19,15,.08);font-size:14px}
+    th{background:#17130f;color:white;position:sticky;top:0}
+    tr:last-child td{border-bottom:0}
+    .yes{color:#198754;font-weight:800}.no{color:#a13b3b;font-weight:800}
+    .note{background:#fff3cf;border-radius:20px;padding:14px;margin:14px 0;color:#614a20}
+    @media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}header{align-items:flex-start;flex-direction:column}table{font-size:12px}th,td{padding:10px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>LingQuest Admin Stats v12 Vercel-LiveStats</h1>
+        <p>Hidden experiment dashboard. Keep this page private.</p>
+      </div>
+      <div class="actions">
+        <button id="refresh">Refresh</button>
+        <button class="secondary" id="exportCsv">Export CSV</button>
+        <button class="secondary" id="clear">Clear local stats</button>
+      </div>
+    </header>
+
+    <div class="note">
+      This dashboard updates from the same browser/localStorage and also tries to read <b>/api/events</b> if the included server is running. 
+      For real multi-user tracking, serve both HTML files through the included server or connect the tracking endpoint to Firebase/Supabase/Google Sheets.
+    </div>
+
+    <section class="grid" id="summary"></section>
+    <table>
+      <thead>
+        <tr>
+          <th>Started At</th><th>Level</th><th>Topic</th><th>Listening</th><th>Activities</th><th>Conversation</th><th>Completed</th><th>Saved Click</th><th>Saved At</th><th>Turns</th><th>Latest Transcript</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <script>
+    const STORAGE_KEY = "lingquest_v12_vercellivestats_sessions";
+    const channel = ("BroadcastChannel" in window) ? new BroadcastChannel("lingquest_v12_vercellivestats_stats") : null;
+    let cached = [];
+
+    function getLocal(){
+      try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]")}catch(e){return[]}
+    }
+    function getAdminKey(){
+      let key = sessionStorage.getItem("LINGQUEST_ADMIN_KEY") || "";
+      if(!key && location.hash.startsWith("#key=")){
+        key = decodeURIComponent(location.hash.slice(5));
+        sessionStorage.setItem("LINGQUEST_ADMIN_KEY", key);
+        history.replaceState(null, "", location.pathname);
+      }
+      return key;
+    }
+    async function getRemote(){
+      try{
+        const key = getAdminKey();
+        const url = key ? "/api/events?key=" + encodeURIComponent(key) : "/api/events";
+        const res = await fetch(url, {headers: key ? {"x-admin-key": key} : {}, cache:"no-store"});
+        if(res.status === 401){
+          const entered = prompt("Admin stats access code:");
+          if(entered){
+            sessionStorage.setItem("LINGQUEST_ADMIN_KEY", entered);
+            return await getRemote();
+          }
+          return [];
+        }
+        if(!res.ok){
+          console.warn("Remote stats failed", res.status, await res.text());
+          return [];
+        }
+        const data = await res.json();
+        return data.sessions || [];
+      }catch(e){
+        console.warn("Remote stats error", e);
+        return [];
+      }
+    }
+    function mergeById(a,b){
+      const map = {};
+      [...a,...b].forEach(x=>{ if(x && x.id) map[x.id] = Object.assign({}, map[x.id]||{}, x); });
+      return Object.values(map).sort((x,y)=>String(y.startedAt||"").localeCompare(String(x.startedAt||"")));
+    }
+    function yes(v){ return v ? '<span class="yes">Yes</span>' : '<span class="no">No</span>'; }
+    function rate(num,den){ return den ? Math.round((num/den)*100)+"%" : "0%"; }
+    async function load(){
+      const local = getLocal();
+      const remote = await getRemote();
+      cached = mergeById(local, remote);
+      const starts = cached.length;
+      const completed = cached.filter(s=>s.completedAt || s.conversationComplete).length;
+      const saves = cached.filter(s=>s.saveClicked).length;
+      const listening = cached.filter(s=>s.listeningComplete).length;
+      const activities = cached.filter(s=>s.activitiesComplete).length;
+      document.getElementById("summary").innerHTML = `
+        <div class="card"><strong>${starts}</strong><span>Total starts</span></div>
+        <div class="card"><strong>${completed}</strong><span>Completed demo</span></div>
+        <div class="card"><strong>${saves}</strong><span>Save button clicks</span></div>
+        <div class="card"><strong>${rate(completed, starts)}</strong><span>Completion rate</span></div>
+        <div class="card"><strong>${rate(saves, completed)}</strong><span>Save conversion after completion</span></div>`;
+      document.getElementById("rows").innerHTML = cached.map(s=>`
+        <tr>
+          <td>${s.startedAt ? new Date(s.startedAt).toLocaleString() : ""}</td>
+          <td>${s.level || ""}</td>
+          <td>${s.topic || ""}</td>
+          <td>${yes(s.listeningComplete)}</td>
+          <td>${yes(s.activitiesComplete)}</td>
+          <td>${yes(s.conversationComplete)}</td>
+          <td>${s.completedAt ? new Date(s.completedAt).toLocaleString() : ""}</td>
+          <td>${yes(s.saveClicked)}</td>
+          <td>${s.savedAt ? new Date(s.savedAt).toLocaleString() : ""}</td>
+          <td>${s.conversationTurns || 0}</td><td>${(s.lastTranscript || (s.transcripts && s.transcripts.length ? s.transcripts[s.transcripts.length-1].text : '') || '').slice(0,160)}</td>
+        </tr>`).join("");
+    }
+    function exportCsv(){
+      const headers=["id","startedAt","level","topic","listeningComplete","activitiesComplete","conversationComplete","completedAt","saveClicked","savedAt","conversationTurns","lastTranscript","transcripts"];
+      const csv=[headers.join(",")].concat(cached.map(s=>headers.map(h=>JSON.stringify(s[h] ?? "")).join(","))).join("\n");
+      const blob=new Blob([csv],{type:"text/csv"});
+      const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="lingquest_v12_vercellivestats_stats.csv"; a.click(); URL.revokeObjectURL(a.href);
+    }
+    document.getElementById("refresh").addEventListener("click",load);
+    document.getElementById("exportCsv").addEventListener("click",exportCsv);
+    document.getElementById("clear").addEventListener("click",()=>{ if(confirm("Clear local stats in this browser?")){ localStorage.removeItem(STORAGE_KEY); load(); }});
+    window.addEventListener("storage",e=>{ if(e.key===STORAGE_KEY) load(); });
+    if(channel) channel.onmessage = load;
+    setInterval(load, 3000);
+    load();
+  </script>
+</body>
+</html>

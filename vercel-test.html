@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LingQuest Vercel Stats Test</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font-family:Arial,sans-serif;max-width:900px;margin:40px auto;padding:20px;line-height:1.5;background:#fff8ed;color:#222}
+button{padding:12px 16px;border:0;border-radius:12px;background:#5b7cfa;color:white;font-weight:700;margin:6px;cursor:pointer}
+pre{background:#111;color:#d7ffd7;padding:16px;border-radius:12px;overflow:auto;white-space:pre-wrap}
+.card{background:white;border:1px solid #eee;border-radius:18px;padding:18px;margin:14px 0}
+</style>
+</head>
+<body>
+<h1>LingQuest Vercel Stats Test</h1>
+<p>This checks whether the shared stats backend is working on Vercel.</p>
+
+<div class="card">
+  <button onclick="testRead()">1. Test /api/events</button>
+  <button onclick="testWrite()">2. Write test event</button>
+  <button onclick="testRead()">3. Test /api/events again</button>
+</div>
+
+<div class="card">
+  <h2>Result</h2>
+  <pre id="out">Click a button.</pre>
+</div>
+
+<script>
+const out = document.getElementById("out");
+function show(label, data){
+  out.textContent = label + "\n\n" + (typeof data === "string" ? data : JSON.stringify(data,null,2));
+}
+async function testRead(){
+  try{
+    const res = await fetch("/api/events", {cache:"no-store"});
+    const text = await res.text();
+    show(`/api/events\nHTTP ${res.status}`, tryJson(text));
+  }catch(e){ show("/api/events\nERROR", String(e)); }
+}
+async function testWrite(){
+  const payload = {
+    sessionId: "diagnostic_" + Date.now(),
+    eventType: "diagnostic_test",
+    patch: {
+      startedAt: new Date().toISOString(),
+      completed: true,
+      saveClicked: true,
+      level: "Diagnostic",
+      topic: "Vercel Blob Test",
+      quizCorrect: 4,
+      quizTotal: 4
+    }
+  };
+  try{
+    const res = await fetch("/api/track", {
+      method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify(payload)
+    });
+    const text = await res.text();
+    show(`/api/track\nHTTP ${res.status}`, tryJson(text));
+  }catch(e){ show("/api/track\nERROR", String(e)); }
+}
+function tryJson(text){ try{return JSON.parse(text);}catch{return text;} }
+</script>
+</body>
+</html>

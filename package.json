@@ -1,0 +1,12 @@
+{
+  "name": "lingquest-v12-vercel-livestats-demo",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "vercel dev"
+  },
+  "dependencies": {
+    "express": "^4.18.3",
+    "@vercel/blob": "^2.3.0"
+  }
+}
